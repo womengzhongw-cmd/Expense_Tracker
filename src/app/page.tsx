@@ -268,6 +268,89 @@ function getAuthErrorMessage(error: unknown, mode: AuthMode) {
     : `登录失败：${message}`;
 }
 
+function getPasswordEmailErrorMessage(error: unknown) {
+  const message = getErrorMessage(error);
+  const normalizedMessage = message.toLowerCase();
+
+  if (
+    normalizedMessage.includes("rate limit") ||
+    normalizedMessage.includes("too many requests")
+  ) {
+    return "发送太频繁，请等待几分钟后再试。";
+  }
+
+  if (normalizedMessage.includes("invalid email")) {
+    return "邮箱格式不正确，请重新输入。";
+  }
+
+  if (
+    normalizedMessage.includes("failed to fetch") ||
+    normalizedMessage.includes("network")
+  ) {
+    return "无法连接服务器，请检查网络后重试。";
+  }
+
+  return `发送重置邮件失败：${message}`;
+}
+
+function getPasswordUpdateErrorMessage(error: unknown) {
+  const message = getErrorMessage(error);
+  const normalizedMessage = message.toLowerCase();
+
+  if (normalizedMessage.includes("password should be at least")) {
+    return "密码长度不符合要求，请使用至少 6 位密码。";
+  }
+
+  if (
+    normalizedMessage.includes("auth session missing") ||
+    normalizedMessage.includes("session missing")
+  ) {
+    return "重置链接已失效，请取消后重新发送重置邮件。";
+  }
+
+  if (
+    normalizedMessage.includes("failed to fetch") ||
+    normalizedMessage.includes("network")
+  ) {
+    return "无法连接服务器，请检查网络后重试。";
+  }
+
+  return `密码更新失败：${message}`;
+}
+
+function getAuthCallbackErrorMessage() {
+  if (typeof window === "undefined") {
+    return "";
+  }
+
+  const hashParams = new URLSearchParams(window.location.hash.slice(1));
+  const searchParams = new URLSearchParams(window.location.search);
+  const errorCode =
+    hashParams.get("error_code") ||
+    searchParams.get("error_code") ||
+    hashParams.get("error") ||
+    searchParams.get("error");
+
+  if (!errorCode) {
+    return "";
+  }
+
+  const normalizedCode = errorCode.toLowerCase();
+
+  if (
+    normalizedCode.includes("otp_expired") ||
+    normalizedCode.includes("expired")
+  ) {
+    return "密码重置链接已过期，请重新发送重置邮件。";
+  }
+
+  if (normalizedCode.includes("access_denied")) {
+    return "这个密码重置链接无法使用，请重新发送重置邮件。";
+  }
+
+  return "登录链接无效，请返回邮箱重新打开，或重新发送密码重置邮件。";
+}
+
 function normalizeOptions(
   value: unknown,
   fallback: readonly string[],
@@ -661,8 +744,277 @@ type AuthScreenProps = {
   onModeChange: (mode: AuthMode) => void;
   onEmailChange: (value: string) => void;
   onPasswordChange: (value: string) => void;
+  onForgotPassword: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 };
+
+type PasswordResetRequestDialogProps = {
+  email: string;
+  error: string;
+  notice: string;
+  isSubmitting: boolean;
+  onEmailChange: (value: string) => void;
+  onClose: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+type PasswordRecoveryDialogProps = {
+  email: string;
+  password: string;
+  confirmPassword: string;
+  error: string;
+  isSubmitting: boolean;
+  isCancelling: boolean;
+  onPasswordChange: (value: string) => void;
+  onConfirmPasswordChange: (value: string) => void;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+};
+
+function PasswordResetRequestDialog({
+  email,
+  error,
+  notice,
+  isSubmitting,
+  onEmailChange,
+  onClose,
+  onSubmit,
+}: PasswordResetRequestDialogProps) {
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget && !isSubmitting) {
+          onClose();
+        }
+      }}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="password-reset-request-title"
+        className="w-full max-w-md rounded-3xl border border-white/60 bg-white shadow-[0_30px_100px_-30px_rgba(15,23,42,0.55)]"
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-5 py-5 sm:px-6">
+          <div>
+            <h2
+              id="password-reset-request-title"
+              className="text-lg font-semibold text-slate-950"
+            >
+              找回密码
+            </h2>
+            <p className="mt-1 text-sm leading-6 text-slate-500">
+              输入注册邮箱，我们会发送一封密码重置邮件。
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="关闭找回密码弹窗"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl leading-none text-slate-500 transition hover:bg-slate-200 hover:text-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            ×
+          </button>
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-4 p-5 sm:p-6">
+          <div>
+            <label
+              htmlFor="password-reset-email"
+              className="text-sm font-medium text-slate-700"
+            >
+              注册邮箱
+            </label>
+            <input
+              id="password-reset-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              required
+              autoFocus
+              value={email}
+              onChange={(event) => onEmailChange(event.target.value)}
+              placeholder="name@example.com"
+              className={inputClass}
+            />
+          </div>
+
+          {error ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700"
+            >
+              {error}
+            </p>
+          ) : null}
+
+          {notice ? (
+            <p
+              role="status"
+              className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-5 text-emerald-800"
+            >
+              {notice}
+            </p>
+          ) : null}
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {isSubmitting ? (
+              <>
+                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                正在发送…
+              </>
+            ) : notice ? (
+              "重新发送重置邮件"
+            ) : (
+              "发送重置邮件"
+            )}
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+function PasswordRecoveryDialog({
+  email,
+  password,
+  confirmPassword,
+  error,
+  isSubmitting,
+  isCancelling,
+  onPasswordChange,
+  onConfirmPasswordChange,
+  onCancel,
+  onSubmit,
+}: PasswordRecoveryDialogProps) {
+  const isBusy = isSubmitting || isCancelling;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 p-4 backdrop-blur-sm">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="password-recovery-title"
+        className="w-full max-w-md rounded-3xl border border-white/60 bg-white shadow-[0_30px_100px_-30px_rgba(15,23,42,0.55)]"
+      >
+        <div className="border-b border-slate-100 px-5 py-5 sm:px-6">
+          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-700">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              className="h-5 w-5"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M7 10V8a5 5 0 0 1 10 0v2m-9 0h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2Z"
+              />
+            </svg>
+          </div>
+          <h2
+            id="password-recovery-title"
+            className="text-xl font-semibold text-slate-950"
+          >
+            设置新密码
+          </h2>
+          <p className="mt-1 text-sm leading-6 text-slate-500">
+            正在为 {email || "你的账号"} 更新密码。设置完成后即可继续使用账本。
+          </p>
+        </div>
+
+        <form onSubmit={onSubmit} className="space-y-4 p-5 sm:p-6">
+          <div>
+            <label
+              htmlFor="recovery-password"
+              className="text-sm font-medium text-slate-700"
+            >
+              新密码
+            </label>
+            <input
+              id="recovery-password"
+              name="password"
+              type="password"
+              autoComplete="new-password"
+              minLength={6}
+              required
+              autoFocus
+              value={password}
+              onChange={(event) => onPasswordChange(event.target.value)}
+              placeholder="至少 6 位"
+              className={inputClass}
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="recovery-password-confirm"
+              className="text-sm font-medium text-slate-700"
+            >
+              再次输入新密码
+            </label>
+            <input
+              id="recovery-password-confirm"
+              name="confirm-password"
+              type="password"
+              autoComplete="new-password"
+              minLength={6}
+              required
+              value={confirmPassword}
+              onChange={(event) =>
+                onConfirmPasswordChange(event.target.value)
+              }
+              placeholder="再次输入密码"
+              className={inputClass}
+            />
+          </div>
+
+          {error ? (
+            <p
+              role="alert"
+              className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm leading-5 text-rose-700"
+            >
+              {error}
+            </p>
+          ) : null}
+
+          <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+            <button
+              type="button"
+              onClick={onCancel}
+              disabled={isBusy}
+              className="h-11 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-4 focus:ring-slate-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {isCancelling ? "正在退出…" : "取消并退出"}
+            </button>
+            <button
+              type="submit"
+              disabled={isBusy}
+              className="flex h-11 min-w-36 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {isSubmitting ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                  正在更新…
+                </>
+              ) : (
+                "更新密码"
+              )}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
 
 function AuthScreen({
   mode,
@@ -674,6 +1026,7 @@ function AuthScreen({
   onModeChange,
   onEmailChange,
   onPasswordChange,
+  onForgotPassword,
   onSubmit,
 }: AuthScreenProps) {
   const isSignup = mode === "signup";
@@ -777,7 +1130,17 @@ function AuthScreen({
                 >
                   密码
                 </label>
-                <span className="text-xs text-slate-400">至少 6 位</span>
+                {isSignup ? (
+                  <span className="text-xs text-slate-400">至少 6 位</span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={onForgotPassword}
+                    className="text-xs font-medium text-emerald-700 transition hover:text-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                  >
+                    忘记密码？
+                  </button>
+                )}
               </div>
               <input
                 id="auth-password"
@@ -869,6 +1232,20 @@ export default function HomePage() {
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
   const [isAuthSubmitting, setIsAuthSubmitting] = useState(false);
+  const [isPasswordResetRequestOpen, setIsPasswordResetRequestOpen] =
+    useState(false);
+  const [passwordResetEmail, setPasswordResetEmail] = useState("");
+  const [passwordResetError, setPasswordResetError] = useState("");
+  const [passwordResetNotice, setPasswordResetNotice] = useState("");
+  const [isSendingPasswordReset, setIsSendingPasswordReset] = useState(false);
+  const [isPasswordRecoveryOpen, setIsPasswordRecoveryOpen] = useState(false);
+  const [passwordRecoveryEmail, setPasswordRecoveryEmail] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryPasswordConfirm, setRecoveryPasswordConfirm] = useState("");
+  const [passwordUpdateError, setPasswordUpdateError] = useState("");
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [isCancellingPasswordRecovery, setIsCancellingPasswordRecovery] =
+    useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
   const [accountError, setAccountError] = useState("");
 
@@ -996,6 +1373,15 @@ export default function HomePage() {
   useEffect(() => {
     let isActive = true;
     let client: SupabaseClient;
+    const callbackError = getAuthCallbackErrorMessage();
+
+    if (callbackError) {
+      void Promise.resolve().then(() => {
+        if (isActive) {
+          setAuthError(callbackError);
+        }
+      });
+    }
 
     try {
       client = getSupabaseClient();
@@ -1016,9 +1402,30 @@ export default function HomePage() {
 
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange((_event, session) => {
+    } = client.auth.onAuthStateChange((event, session) => {
       if (!isActive) {
         return;
+      }
+
+      if (event === "PASSWORD_RECOVERY") {
+        setPasswordRecoveryEmail(session?.user.email ?? "");
+        setRecoveryPassword("");
+        setRecoveryPasswordConfirm("");
+        setPasswordUpdateError("");
+        setIsPasswordRecoveryOpen(true);
+        setIsPasswordResetRequestOpen(false);
+        setPasswordResetError("");
+        setPasswordResetNotice("");
+        setAuthError("");
+        setAuthNotice("");
+      }
+
+      if (event === "SIGNED_OUT") {
+        setIsPasswordRecoveryOpen(false);
+        setIsPasswordResetRequestOpen(false);
+        setRecoveryPassword("");
+        setRecoveryPasswordConfirm("");
+        setPasswordUpdateError("");
       }
 
       const nextUserId = session?.user.id ?? null;
@@ -1870,6 +2277,138 @@ export default function HomePage() {
     setAuthNotice("");
   }
 
+  function openPasswordResetRequest() {
+    setPasswordResetEmail(authEmail.trim());
+    setPasswordResetError("");
+    setPasswordResetNotice("");
+    setIsPasswordResetRequestOpen(true);
+  }
+
+  function closePasswordResetRequest() {
+    if (isSendingPasswordReset) {
+      return;
+    }
+
+    setIsPasswordResetRequestOpen(false);
+    setPasswordResetError("");
+    setPasswordResetNotice("");
+  }
+
+  async function handlePasswordResetRequest(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+
+    if (isSendingPasswordReset) {
+      return;
+    }
+
+    const email = passwordResetEmail.trim().toLowerCase();
+
+    if (!email) {
+      setPasswordResetError("请输入注册邮箱。");
+      return;
+    }
+
+    setIsSendingPasswordReset(true);
+    setPasswordResetError("");
+    setPasswordResetNotice("");
+
+    try {
+      const client = getSupabaseClient();
+      const { error } = await client.auth.resetPasswordForEmail(email, {
+        redirectTo: `${window.location.origin}/`,
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      setAuthEmail(email);
+      setPasswordResetEmail(email);
+      setPasswordResetNotice(
+        "如果这个邮箱已注册，重置邮件已经发送。请检查收件箱和垃圾邮件，并在当前设备上打开邮件里的链接。",
+      );
+    } catch (error) {
+      setPasswordResetError(getPasswordEmailErrorMessage(error));
+    } finally {
+      setIsSendingPasswordReset(false);
+    }
+  }
+
+  async function handlePasswordUpdate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (isUpdatingPassword || isCancellingPasswordRecovery) {
+      return;
+    }
+
+    if (recoveryPassword.length < 6) {
+      setPasswordUpdateError("新密码至少需要 6 位。");
+      return;
+    }
+
+    if (recoveryPassword !== recoveryPasswordConfirm) {
+      setPasswordUpdateError("两次输入的密码不一致，请重新确认。");
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    setPasswordUpdateError("");
+
+    try {
+      const client = getSupabaseClient();
+      const { error } = await client.auth.updateUser({
+        password: recoveryPassword,
+      });
+
+      if (error) {
+        throw error;
+      }
+
+      setRecoveryPassword("");
+      setRecoveryPasswordConfirm("");
+      setPasswordRecoveryEmail("");
+      setIsPasswordRecoveryOpen(false);
+      setNotice("密码已更新，你已重新登录。");
+    } catch (error) {
+      setPasswordUpdateError(getPasswordUpdateErrorMessage(error));
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  }
+
+  async function handleCancelPasswordRecovery() {
+    if (isUpdatingPassword || isCancellingPasswordRecovery) {
+      return;
+    }
+
+    setIsCancellingPasswordRecovery(true);
+    setPasswordUpdateError("");
+
+    try {
+      const client = getSupabaseClient();
+      const { error } = await client.auth.signOut();
+
+      if (error) {
+        throw error;
+      }
+
+      currentUserIdRef.current = null;
+      setAuthUser(null);
+      resetLedgerState();
+      setAuthPassword("");
+      setAuthNotice("已取消密码重置。你可以重新登录，或再次使用找回密码。");
+      setIsPasswordRecoveryOpen(false);
+    } catch (error) {
+      setPasswordUpdateError(
+        `退出密码重置失败：${getErrorMessage(error)}`,
+      );
+    } finally {
+      setIsCancellingPasswordRecovery(false);
+    }
+  }
+
   async function handleAuthSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
@@ -1980,6 +2519,43 @@ export default function HomePage() {
     }
   }
 
+  const passwordResetRequestDialog = isPasswordResetRequestOpen ? (
+    <PasswordResetRequestDialog
+      email={passwordResetEmail}
+      error={passwordResetError}
+      notice={passwordResetNotice}
+      isSubmitting={isSendingPasswordReset}
+      onEmailChange={(value) => {
+        setPasswordResetEmail(value);
+        setPasswordResetError("");
+        setPasswordResetNotice("");
+      }}
+      onClose={closePasswordResetRequest}
+      onSubmit={handlePasswordResetRequest}
+    />
+  ) : null;
+
+  const passwordRecoveryDialog = isPasswordRecoveryOpen ? (
+    <PasswordRecoveryDialog
+      email={passwordRecoveryEmail}
+      password={recoveryPassword}
+      confirmPassword={recoveryPasswordConfirm}
+      error={passwordUpdateError}
+      isSubmitting={isUpdatingPassword}
+      isCancelling={isCancellingPasswordRecovery}
+      onPasswordChange={(value) => {
+        setRecoveryPassword(value);
+        setPasswordUpdateError("");
+      }}
+      onConfirmPasswordChange={(value) => {
+        setRecoveryPasswordConfirm(value);
+        setPasswordUpdateError("");
+      }}
+      onCancel={() => void handleCancelPasswordRecovery()}
+      onSubmit={handlePasswordUpdate}
+    />
+  ) : null;
+
   if (authLoading) {
     return (
       <main className="flex min-h-screen items-center justify-center bg-slate-50 px-4 text-slate-900">
@@ -1993,18 +2569,23 @@ export default function HomePage() {
 
   if (!authUser) {
     return (
-      <AuthScreen
-        mode={authMode}
-        email={authEmail}
-        password={authPassword}
-        error={authError}
-        notice={authNotice}
-        isSubmitting={isAuthSubmitting}
-        onModeChange={handleAuthModeChange}
-        onEmailChange={setAuthEmail}
-        onPasswordChange={setAuthPassword}
-        onSubmit={handleAuthSubmit}
-      />
+      <>
+        <AuthScreen
+          mode={authMode}
+          email={authEmail}
+          password={authPassword}
+          error={authError}
+          notice={authNotice}
+          isSubmitting={isAuthSubmitting}
+          onModeChange={handleAuthModeChange}
+          onEmailChange={setAuthEmail}
+          onPasswordChange={setAuthPassword}
+          onForgotPassword={openPasswordResetRequest}
+          onSubmit={handleAuthSubmit}
+        />
+        {passwordResetRequestDialog}
+        {passwordRecoveryDialog}
+      </>
     );
   }
 
@@ -3086,6 +3667,9 @@ export default function HomePage() {
           </div>
         </div>
       ) : null}
+
+      {passwordResetRequestDialog}
+      {passwordRecoveryDialog}
     </main>
   );
 }
