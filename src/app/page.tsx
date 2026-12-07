@@ -107,21 +107,47 @@ const inputClass =
 
 let supabaseClient: SupabaseClient | null = null;
 
+function normalizeSupabaseProjectUrl(value: string) {
+  const trimmedValue = value.trim().replace(/^["']|["']$/g, "");
+  const valueWithProtocol = /^https?:\/\//i.test(trimmedValue)
+    ? trimmedValue
+    : `https://${trimmedValue}`;
+
+  try {
+    const url = new URL(valueWithProtocol);
+
+    if (url.protocol !== "http:" && url.protocol !== "https:") {
+      throw new Error("Unsupported protocol");
+    }
+
+    // Supabase expects the project origin only. Dashboard REST URLs such as
+    // /rest/v1/ would otherwise become /rest/v1/auth/v1/recover.
+    return url.origin;
+  } catch {
+    throw new Error(
+      "NEXT_PUBLIC_SUPABASE_URL 格式不正确，请填写 Supabase 项目根地址，例如 https://xxxx.supabase.co。",
+    );
+  }
+}
+
 function getSupabaseClient() {
   if (supabaseClient) {
     return supabaseClient;
   }
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key =
+  const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const rawKey =
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
 
-  if (!url || !key) {
+  if (!rawUrl || !rawKey) {
     throw new Error(
       "缺少 NEXT_PUBLIC_SUPABASE_URL 或 NEXT_PUBLIC_SUPABASE_ANON_KEY 环境变量。",
     );
   }
+
+  const url = normalizeSupabaseProjectUrl(rawUrl);
+  const key = rawKey.trim().replace(/^["']|["']$/g, "");
 
   supabaseClient = createClient(url, key, {
     auth: {
