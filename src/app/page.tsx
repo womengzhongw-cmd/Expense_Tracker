@@ -98,10 +98,6 @@ const moneyFormatter = new Intl.NumberFormat("zh-CN", {
   minimumFractionDigits: 2,
 });
 
-const compactAmountFormatter = new Intl.NumberFormat("zh-CN", {
-  maximumFractionDigits: 2,
-});
-
 const inputClass =
   "mt-2 h-11 w-full rounded-xl border border-slate-200 bg-white px-3.5 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10";
 
@@ -221,8 +217,20 @@ function getCurrentMonthStart() {
   return new Date(now.getFullYear(), now.getMonth(), 1);
 }
 
-function formatCompactAmount(amount: number) {
-  return `¥${compactAmountFormatter.format(amount)}`;
+function parseAmount(value: number | string) {
+  const normalizedValue =
+    typeof value === "string" ? value.trim().replace(/,/g, ".") : value;
+  const numericValue = Number(normalizedValue);
+
+  return Number.isFinite(numericValue) ? numericValue : null;
+}
+
+function getSafeAbsoluteAmount(value: number | string) {
+  return Math.abs(parseAmount(value) ?? 0);
+}
+
+function formatCompactAmount(amount: number | string) {
+  return moneyFormatter.format(getSafeAbsoluteAmount(amount));
 }
 
 function formatDate(value: string) {
@@ -722,10 +730,7 @@ function TransactionRow({
   categoryIcons: CategoryIcons;
 }) {
   const isIncome = transaction.type === "income";
-  const numericAmount = Number(transaction.amount);
-  const safeAmount = Number.isFinite(numericAmount)
-    ? Math.abs(numericAmount)
-    : 0;
+  const safeAmount = getSafeAbsoluteAmount(transaction.amount);
 
   return (
     <li className="flex items-center gap-4 px-5 py-4 transition hover:bg-slate-50/70 sm:px-6">
@@ -1714,12 +1719,13 @@ export default function HomePage() {
     const summaries = new Map<string, DaySummary>();
 
     for (const transaction of calendarTransactions) {
-      const amount = Math.abs(Number(transaction.amount));
+      const numericAmount = parseAmount(transaction.amount);
 
-      if (!Number.isFinite(amount)) {
+      if (numericAmount === null) {
         continue;
       }
 
+      const amount = Math.abs(numericAmount);
       const dateKey = normalizeTransactionDate(transaction.date);
       const current = summaries.get(dateKey) ?? { income: 0, expense: 0 };
 
@@ -1739,9 +1745,10 @@ export default function HomePage() {
     () =>
       calendarTransactions.reduce(
         (totals, transaction) => {
-          const amount = Math.abs(Number(transaction.amount));
+          const numericAmount = parseAmount(transaction.amount);
 
-          if (Number.isFinite(amount)) {
+          if (numericAmount !== null) {
+            const amount = Math.abs(numericAmount);
             totals[transaction.type] += amount;
           }
 
@@ -2072,7 +2079,9 @@ export default function HomePage() {
     setFormError("");
     setNotice("");
 
-    const numericAmount = Number(amount);
+    const amountValue = (amountInputRef.current?.value ?? amount).trim();
+    const normalizedAmount = amountValue.replace(/,/g, ".");
+    const numericAmount = Number(normalizedAmount);
 
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
       setFormError("请输入大于 0 的金额。");
@@ -2838,14 +2847,12 @@ export default function HomePage() {
                   ref={amountInputRef}
                   id="amount"
                   name="amount"
-                  type="number"
-                  min="0.01"
-                  step="0.01"
+                  type="text"
                   inputMode="decimal"
                   required
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
-                  placeholder="0.00"
+                  placeholder="0.00 或 0,00"
                   className={`${inputClass} pl-9 text-lg font-semibold`}
                 />
               </div>
