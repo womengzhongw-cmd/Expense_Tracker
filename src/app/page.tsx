@@ -2852,7 +2852,7 @@ export default function HomePage() {
                   required
                   value={amount}
                   onChange={(event) => setAmount(event.target.value)}
-                  placeholder="0.00 或 0,00"
+                  placeholder="0.00"
                   className={`${inputClass} pl-9 text-lg font-semibold`}
                 />
               </div>
