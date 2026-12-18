@@ -10,6 +10,7 @@ export type DaySummary = {
 export type Transaction = {
   id: string;
   user_id: string;
+  title: string | null;
   amount: number | string;
   type: TransactionType;
   category: string;

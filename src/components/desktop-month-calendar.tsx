@@ -121,9 +121,10 @@ function MonthTransactionCard({
   const isIncome = transaction.type === "income";
   const amount = getAbsoluteAmount(transaction.amount);
   const icon = getCategoryIcon(transaction.category);
+  const displayTitle = transaction.title?.trim() || transaction.category;
   const fullLabel = transaction.note
-    ? `${transaction.category} | ${transaction.note}`
-    : transaction.category;
+    ? `${displayTitle} | ${transaction.note}`
+    : displayTitle;
   const displayAmount = `${isIncome ? "" : "-"}${formatCompactAmount(amount)}`;
 
   return (
@@ -137,7 +138,7 @@ function MonthTransactionCard({
       }`}
     >
       <span className="block max-w-full truncate text-[11px] font-semibold leading-4 text-slate-700 lg:text-xs">
-        <span aria-hidden="true">{icon}</span> {transaction.category}
+        <span aria-hidden="true">{icon}</span> {displayTitle}
         {transaction.note ? (
           <>
             <span className="mx-1 font-normal text-slate-300">|</span>

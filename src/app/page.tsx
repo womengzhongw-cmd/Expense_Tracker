@@ -41,7 +41,7 @@ type UserSettings = {
 
 // 这里也把查询字段改成了 date
 const TRANSACTION_COLUMNS =
-  "id,user_id,amount,type,category,payment_method,note,date,created_at";
+  "id,user_id,title,amount,type,category,payment_method,note,date,created_at";
 
 const QUICK_BUTTON_COLUMNS =
   "id,user_id,label,category,type,payment_method,created_at";
@@ -437,6 +437,7 @@ function formatCategoryLabel(category: string, icons: CategoryIcons) {
 }
 
 type TransactionFormFields = {
+  title: string;
   amount: string;
   type: TransactionType;
   category: string;
@@ -479,6 +480,7 @@ type TransactionFormProps = TransactionFormFields & {
   submittingLabel: string;
   formClassName?: string;
   amountInputRef?: RefObject<HTMLInputElement | null>;
+  onTitleChange: (value: string) => void;
   onAmountChange: (value: string) => void;
   onTypeChange: (value: TransactionType) => void;
   onCategoryChange: (value: string) => void;
@@ -491,6 +493,7 @@ type TransactionFormProps = TransactionFormFields & {
 
 function TransactionForm({
   idPrefix,
+  title,
   amount,
   type,
   category,
@@ -507,6 +510,7 @@ function TransactionForm({
   submittingLabel,
   formClassName = "space-y-5",
   amountInputRef,
+  onTitleChange,
   onAmountChange,
   onTypeChange,
   onCategoryChange,
@@ -521,6 +525,27 @@ function TransactionForm({
 
   return (
     <form onSubmit={onSubmit} className={formClassName}>
+      <div>
+        <div className="flex items-center justify-between">
+          <label
+            htmlFor={getFieldId("title")}
+            className="text-sm font-medium text-slate-700"
+          >
+            标题
+          </label>
+          <span className="text-xs text-slate-400">选填</span>
+        </div>
+        <input
+          id={getFieldId("title")}
+          name="title"
+          type="text"
+          value={title}
+          onChange={(event) => onTitleChange(event.target.value)}
+          placeholder="例如：周末聚餐"
+          className={inputClass}
+        />
+      </div>
+
       <div>
         <label
           htmlFor={getFieldId("amount")}
@@ -998,6 +1023,7 @@ function TransactionRow({
 }) {
   const isIncome = transaction.type === "income";
   const safeAmount = getSafeAbsoluteAmount(transaction.amount);
+  const displayTitle = transaction.title?.trim() || transaction.category;
 
   return (
     <li className="flex items-center gap-3 px-5 py-4 transition hover:bg-slate-50/70 sm:gap-4 sm:px-6">
@@ -1008,7 +1034,7 @@ function TransactionRow({
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <p className="truncate text-sm font-semibold text-slate-900">
-            {transaction.category}
+            {displayTitle}
           </p>
           <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-500">
             {transaction.payment_method}
@@ -1032,7 +1058,7 @@ function TransactionRow({
         <button
           type="button"
           onClick={() => onEdit(transaction)}
-          aria-label={`编辑${transaction.category}记录`}
+          aria-label={`编辑${displayTitle}记录`}
           title="编辑这笔交易"
           className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/10"
         >
@@ -1578,6 +1604,7 @@ export default function HomePage() {
   const [accountError, setAccountError] = useState("");
 
   const [amount, setAmount] = useState("");
+  const [title, setTitle] = useState("");
   const [type, setType] = useState<TransactionType>("expense");
   const [categories, setCategories] = useState<string[]>([
     ...DEFAULT_CATEGORIES,
@@ -1597,6 +1624,7 @@ export default function HomePage() {
   const [editingTransaction, setEditingTransaction] =
     useState<Transaction | null>(null);
   const [editAmount, setEditAmount] = useState("");
+  const [editTitle, setEditTitle] = useState("");
   const [editType, setEditType] = useState<TransactionType>("expense");
   const [editCategory, setEditCategory] = useState<string>(
     DEFAULT_CATEGORIES[0],
@@ -1683,6 +1711,7 @@ export default function HomePage() {
   const currentUserIdRef = useRef<string | null>(null);
 
   const resetLedgerState = useCallback(() => {
+    setTitle("");
     setAmount("");
     setType("expense");
     setCategories([...DEFAULT_CATEGORIES]);
@@ -1693,6 +1722,7 @@ export default function HomePage() {
     setNote("");
     setDate("");
     setEditingTransaction(null);
+    setEditTitle("");
     setEditAmount("");
     setEditType("expense");
     setEditCategory(DEFAULT_CATEGORIES[0]);
@@ -2460,6 +2490,7 @@ export default function HomePage() {
         .from("transactions")
         .insert({
           user_id: userId,
+          title: title.trim() || null,
           amount: validation.amount,
           type,
           category,
@@ -2501,6 +2532,7 @@ export default function HomePage() {
       }
 
       setAmount("");
+      setTitle("");
       setNote("");
       setNotice("这一笔已经记好了。");
     } catch (error) {
@@ -2516,6 +2548,7 @@ export default function HomePage() {
 
   function openEditTransaction(transaction: Transaction) {
     setEditingTransaction(transaction);
+    setEditTitle(transaction.title ?? "");
     setEditAmount(String(getSafeAbsoluteAmount(transaction.amount)));
     setEditType(transaction.type);
     setEditCategory(transaction.category);
@@ -2564,6 +2597,7 @@ export default function HomePage() {
       const { data, error } = await client
         .from("transactions")
         .update({
+          title: editTitle.trim() || null,
           amount: validation.amount,
           type: editType,
           category: editCategory,
@@ -3297,6 +3331,7 @@ export default function HomePage() {
           </div>
 
           <TransactionForm
+            title={title}
             amount={amount}
             type={type}
             category={category}
@@ -3313,6 +3348,7 @@ export default function HomePage() {
             submittingLabel="正在保存…"
             formClassName="space-y-5 p-6 sm:p-8"
             amountInputRef={amountInputRef}
+            onTitleChange={setTitle}
             onAmountChange={setAmount}
             onTypeChange={setType}
             onCategoryChange={setCategory}
@@ -4086,6 +4122,7 @@ export default function HomePage() {
 
             <TransactionForm
               idPrefix="edit-transaction"
+              title={editTitle}
               amount={editAmount}
               type={editType}
               category={editCategory}
@@ -4101,6 +4138,7 @@ export default function HomePage() {
               submittingLabel="正在保存…"
               formClassName="space-y-5 p-5 sm:p-6"
               amountInputRef={editAmountInputRef}
+              onTitleChange={setEditTitle}
               onAmountChange={setEditAmount}
               onTypeChange={setEditType}
               onCategoryChange={setEditCategory}
