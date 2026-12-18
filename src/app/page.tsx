@@ -3449,7 +3449,7 @@ export default function HomePage() {
               role="tabpanel"
               id="ledger-calendar-panel"
               aria-labelledby="ledger-calendar-tab"
-              className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_60px_-40px_rgba(15,23,42,0.28)] md:relative md:left-1/2 md:w-[calc(100vw-3rem)] md:max-w-[1400px] md:-translate-x-1/2"
+              className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_60px_-40px_rgba(15,23,42,0.28)]"
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3 text-xs sm:px-6">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
