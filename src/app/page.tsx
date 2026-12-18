@@ -1665,7 +1665,10 @@ export default function HomePage() {
   const [quickPaymentMethod, setQuickPaymentMethod] = useState<string>(
     DEFAULT_PAYMENT_METHODS[0],
   );
-  const [isAddingQuickButton, setIsAddingQuickButton] = useState(false);
+  const [editingQuickButtonId, setEditingQuickButtonId] = useState<
+    string | null
+  >(null);
+  const [isSavingQuickButton, setIsSavingQuickButton] = useState(false);
   const [deletingQuickButtonId, setDeletingQuickButtonId] = useState<
     string | null
   >(null);
@@ -1702,10 +1705,29 @@ export default function HomePage() {
         : paymentMethods,
     [editPaymentMethod, paymentMethods],
   );
+  const quickCategoryOptions = useMemo(
+    () =>
+      editingQuickButtonId &&
+      quickCategory &&
+      !categories.includes(quickCategory)
+        ? [quickCategory, ...categories]
+        : categories,
+    [categories, editingQuickButtonId, quickCategory],
+  );
+  const quickPaymentMethodOptions = useMemo(
+    () =>
+      editingQuickButtonId &&
+      quickPaymentMethod &&
+      !paymentMethods.includes(quickPaymentMethod)
+        ? [quickPaymentMethod, ...paymentMethods]
+        : paymentMethods,
+    [editingQuickButtonId, paymentMethods, quickPaymentMethod],
+  );
 
   const amountInputRef = useRef<HTMLInputElement>(null);
   const editAmountInputRef = useRef<HTMLInputElement>(null);
   const quickLabelInputRef = useRef<HTMLInputElement>(null);
+  const quickFormRef = useRef<HTMLFormElement>(null);
   const newCategoryInputRef = useRef<HTMLInputElement>(null);
   const calendarRequestIdRef = useRef(0);
   const currentUserIdRef = useRef<string | null>(null);
@@ -1750,7 +1772,8 @@ export default function HomePage() {
     setQuickType("expense");
     setQuickCategory(DEFAULT_CATEGORIES[0]);
     setQuickPaymentMethod(DEFAULT_PAYMENT_METHODS[0]);
-    setIsAddingQuickButton(false);
+    setEditingQuickButtonId(null);
+    setIsSavingQuickButton(false);
     setDeletingQuickButtonId(null);
     setQuickFormError("");
     setTransactions([]);
@@ -2181,6 +2204,16 @@ export default function HomePage() {
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setIsQuickSettingsOpen(false);
+        setQuickFormError("");
+        if (editingQuickButtonId !== null) {
+          setEditingQuickButtonId(null);
+          setQuickLabel("");
+          setQuickType("expense");
+          setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
+          setQuickPaymentMethod(
+            paymentMethods[0] ?? DEFAULT_PAYMENT_METHODS[0],
+          );
+        }
       }
     }
 
@@ -2191,7 +2224,7 @@ export default function HomePage() {
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isQuickSettingsOpen]);
+  }, [categories, editingQuickButtonId, isQuickSettingsOpen, paymentMethods]);
 
   useEffect(() => {
     if (!isSettingsOpen) {
@@ -2254,7 +2287,7 @@ export default function HomePage() {
     setNewCategoryIcon("");
     setNewPaymentMethod("");
     setSettingsFormError("");
-    setIsQuickSettingsOpen(false);
+    closeQuickSettings();
     setIsSettingsOpen(true);
   }
 
@@ -2675,16 +2708,65 @@ export default function HomePage() {
     });
   }
 
+  function resetQuickFormToAddMode() {
+    setEditingQuickButtonId(null);
+    setQuickLabel("");
+    setQuickType("expense");
+    setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
+    setQuickPaymentMethod(paymentMethods[0] ?? DEFAULT_PAYMENT_METHODS[0]);
+    setQuickFormError("");
+  }
+
+  function closeQuickSettings() {
+    setIsQuickSettingsOpen(false);
+    if (editingQuickButtonId !== null) {
+      resetQuickFormToAddMode();
+    } else {
+      setQuickFormError("");
+    }
+  }
+
   function openQuickSettings() {
     setQuickFormError("");
+    setEditingQuickButtonId(null);
     setIsSettingsOpen(false);
     setIsQuickSettingsOpen(true);
   }
 
-  async function handleAddQuickButton(event: FormEvent<HTMLFormElement>) {
+  function startEditingQuickButton(button: QuickButton) {
+    if (isSavingQuickButton || deletingQuickButtonId !== null) {
+      return;
+    }
+
+    setEditingQuickButtonId(button.id);
+    setQuickLabel(button.label);
+    setQuickType(button.type);
+    setQuickCategory(button.category);
+    setQuickPaymentMethod(button.payment_method);
+    setQuickFormError("");
+
+    window.requestAnimationFrame(() => {
+      quickFormRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+      quickLabelInputRef.current?.focus({ preventScroll: true });
+    });
+  }
+
+  function handleCancelQuickButtonEdit() {
+    if (isSavingQuickButton) {
+      return;
+    }
+
+    resetQuickFormToAddMode();
+    quickLabelInputRef.current?.focus();
+  }
+
+  async function handleSubmitQuickButton(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (isAddingQuickButton) {
+    if (isSavingQuickButton) {
       return;
     }
 
@@ -2695,47 +2777,85 @@ export default function HomePage() {
       return;
     }
 
-    setIsAddingQuickButton(true);
+    const editingId = editingQuickButtonId;
+    const payload = {
+      label,
+      category: quickCategory,
+      type: quickType,
+      payment_method: quickPaymentMethod,
+    };
+
+    setIsSavingQuickButton(true);
     setQuickFormError("");
     let userId: string | null = null;
 
     try {
       const client = getSupabaseClient();
       userId = await getCurrentUserId();
-      const { data, error } = await client
-        .from("quick_buttons")
-        .insert({
-          user_id: userId,
-          label,
-          category: quickCategory,
-          type: quickType,
-          payment_method: quickPaymentMethod,
-          created_at: new Date().toISOString(),
-        })
-        .select(QUICK_BUTTON_COLUMNS)
-        .single();
+
+      let savedButton: QuickButton | null = null;
+      let saveError: unknown = null;
+
+      if (editingId) {
+        const { data, error } = await client
+          .from("quick_buttons")
+          .update(payload)
+          .eq("id", editingId)
+          .eq("user_id", userId)
+          .select(QUICK_BUTTON_COLUMNS)
+          .single();
+
+        savedButton = data as QuickButton | null;
+        saveError = error;
+      } else {
+        const { data, error } = await client
+          .from("quick_buttons")
+          .insert({
+            user_id: userId,
+            ...payload,
+            created_at: new Date().toISOString(),
+          })
+          .select(QUICK_BUTTON_COLUMNS)
+          .single();
+
+        savedButton = data as QuickButton | null;
+        saveError = error;
+      }
 
       if (currentUserIdRef.current !== userId) {
         return;
       }
 
-      if (error) {
-        throw error;
+      if (saveError) {
+        throw saveError;
       }
 
-      if (!data) {
-        throw new Error("添加成功，但没有返回快捷按钮数据。");
+      if (!savedButton) {
+        throw new Error(
+          editingId
+            ? "保存成功，但没有返回快捷按钮数据。"
+            : "添加成功，但没有返回快捷按钮数据。",
+        );
       }
 
-      setQuickButtons((current) => [...current, data as QuickButton]);
-      setQuickLabel("");
+      if (editingId) {
+        setQuickButtons((current) =>
+          current.map((button) =>
+            button.id === editingId ? savedButton : button,
+          ),
+        );
+        resetQuickFormToAddMode();
+      } else {
+        setQuickButtons((current) => [...current, savedButton]);
+        setQuickLabel("");
+      }
     } catch (error) {
       if (userId === null || currentUserIdRef.current === userId) {
         setQuickFormError(getErrorMessage(error));
       }
     } finally {
       if (userId === null || currentUserIdRef.current === userId) {
-        setIsAddingQuickButton(false);
+        setIsSavingQuickButton(false);
       }
     }
   }
@@ -2769,6 +2889,9 @@ export default function HomePage() {
       setQuickButtons((current) =>
         current.filter((button) => button.id !== buttonId),
       );
+      if (editingQuickButtonId === buttonId) {
+        resetQuickFormToAddMode();
+      }
     } catch (error) {
       if (userId === null || currentUserIdRef.current === userId) {
         setQuickFormError(getErrorMessage(error));
@@ -3847,7 +3970,7 @@ export default function HomePage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget) {
-              setIsQuickSettingsOpen(false);
+              closeQuickSettings();
             }
           }}
         >
@@ -3877,7 +4000,7 @@ export default function HomePage() {
 
               <button
                 type="button"
-                onClick={() => setIsQuickSettingsOpen(false)}
+                onClick={closeQuickSettings}
                 aria-label="关闭快捷按钮设置"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl leading-none text-slate-500 transition hover:bg-slate-200 hover:text-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-500/10"
               >
@@ -3934,16 +4057,32 @@ export default function HomePage() {
                           </p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteQuickButton(button.id)}
-                          disabled={deletingQuickButtonId !== null}
-                          className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {deletingQuickButtonId === button.id
-                            ? "删除中…"
-                            : "删除"}
-                        </button>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => startEditingQuickButton(button)}
+                            disabled={
+                              isSavingQuickButton ||
+                              deletingQuickButtonId !== null
+                            }
+                            aria-label={`编辑快捷按钮：${button.label}`}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            编辑
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleDeleteQuickButton(button.id)
+                            }
+                            disabled={deletingQuickButtonId !== null}
+                            className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {deletingQuickButtonId === button.id
+                              ? "删除中…"
+                              : "删除"}
+                          </button>
+                        </div>
                       </li>
                     ))}
                   </ul>
@@ -3951,14 +4090,21 @@ export default function HomePage() {
               </section>
 
               <form
-                onSubmit={handleAddQuickButton}
+                ref={quickFormRef}
+                onSubmit={handleSubmitQuickButton}
                 className="rounded-2xl border border-slate-200 bg-slate-50 p-4"
               >
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="text-sm font-semibold text-slate-900">
-                    添加快捷按钮
+                    {editingQuickButtonId
+                      ? "编辑快捷按钮"
+                      : "添加快捷按钮"}
                   </h3>
-                  <span className="text-xs text-slate-400">一次填好常用项</span>
+                  <span className="text-xs text-slate-400">
+                    {editingQuickButtonId
+                      ? "修改后保存即可"
+                      : "一次填好常用项"}
+                  </span>
                 </div>
 
                 <div className="mt-4">
@@ -4018,7 +4164,7 @@ export default function HomePage() {
                       onChange={(event) => setQuickCategory(event.target.value)}
                       className={inputClass}
                     >
-                      {categories.map((item) => (
+                      {quickCategoryOptions.map((item) => (
                         <option key={item} value={item}>
                           {formatCategoryLabel(item, categoryIcons)}
                         </option>
@@ -4042,7 +4188,7 @@ export default function HomePage() {
                       }
                       className={inputClass}
                     >
-                      {paymentMethods.map((item) => (
+                      {quickPaymentMethodOptions.map((item) => (
                         <option key={item} value={item}>
                           {item}
                         </option>
@@ -4060,20 +4206,34 @@ export default function HomePage() {
                   </p>
                 ) : null}
 
-                <button
-                  type="submit"
-                  disabled={isAddingQuickButton}
-                  className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {isAddingQuickButton ? (
-                    <>
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                      正在添加…
-                    </>
-                  ) : (
-                    "添加"
-                  )}
-                </button>
+                <div className="mt-4 flex gap-2">
+                  {editingQuickButtonId ? (
+                    <button
+                      type="button"
+                      onClick={handleCancelQuickButtonEdit}
+                      disabled={isSavingQuickButton}
+                      className="h-11 shrink-0 rounded-xl border border-slate-200 bg-white px-4 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      取消
+                    </button>
+                  ) : null}
+                  <button
+                    type="submit"
+                    disabled={isSavingQuickButton}
+                    className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+                  >
+                    {isSavingQuickButton ? (
+                      <>
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+                        {editingQuickButtonId ? "正在保存…" : "正在添加…"}
+                      </>
+                    ) : editingQuickButtonId ? (
+                      "保存修改"
+                    ) : (
+                      "添加"
+                    )}
+                  </button>
+                </div>
               </form>
             </div>
           </div>
