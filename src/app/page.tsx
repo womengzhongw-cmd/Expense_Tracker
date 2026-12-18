@@ -447,6 +447,282 @@ function formatCategoryLabel(category: string, icons: CategoryIcons) {
   return `${getCategoryIcon(category, icons)} ${category}`;
 }
 
+type TransactionFormFields = {
+  amount: string;
+  type: TransactionType;
+  category: string;
+  paymentMethod: string;
+  note: string;
+  date: string;
+};
+
+type TransactionFormValidation =
+  | { ok: true; amount: number }
+  | { ok: false; error: string };
+
+function validateTransactionForm({
+  amount,
+  date,
+}: Pick<TransactionFormFields, "amount" | "date">): TransactionFormValidation {
+  const normalizedAmount = amount.trim().replace(/,/g, ".");
+  const numericAmount = Number(normalizedAmount);
+
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+    return { ok: false, error: "请输入大于 0 的金额。" };
+  }
+
+  if (!date) {
+    return { ok: false, error: "请选择记账日期。" };
+  }
+
+  return { ok: true, amount: numericAmount };
+}
+
+type TransactionFormProps = TransactionFormFields & {
+  idPrefix?: string;
+  categories: readonly string[];
+  categoryIcons: CategoryIcons;
+  paymentMethods: readonly string[];
+  isSubmitting: boolean;
+  error: string;
+  notice?: string;
+  submitLabel: string;
+  submittingLabel: string;
+  formClassName?: string;
+  amountInputRef?: RefObject<HTMLInputElement | null>;
+  onAmountChange: (value: string) => void;
+  onTypeChange: (value: TransactionType) => void;
+  onCategoryChange: (value: string) => void;
+  onPaymentMethodChange: (value: string) => void;
+  onNoteChange: (value: string) => void;
+  onDateChange: (value: string) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  onCancel?: () => void;
+};
+
+function TransactionForm({
+  idPrefix,
+  amount,
+  type,
+  category,
+  paymentMethod,
+  note,
+  date,
+  categories,
+  categoryIcons,
+  paymentMethods,
+  isSubmitting,
+  error,
+  notice,
+  submitLabel,
+  submittingLabel,
+  formClassName = "space-y-5",
+  amountInputRef,
+  onAmountChange,
+  onTypeChange,
+  onCategoryChange,
+  onPaymentMethodChange,
+  onNoteChange,
+  onDateChange,
+  onSubmit,
+  onCancel,
+}: TransactionFormProps) {
+  const getFieldId = (field: string) =>
+    idPrefix ? `${idPrefix}-${field}` : field;
+
+  return (
+    <form onSubmit={onSubmit} className={formClassName}>
+      <div>
+        <label
+          htmlFor={getFieldId("amount")}
+          className="text-sm font-medium text-slate-700"
+        >
+          金额
+        </label>
+        <div className="relative">
+          <span className="pointer-events-none absolute bottom-0 left-3.5 top-2 flex items-center text-lg font-semibold text-slate-400">
+            ¥
+          </span>
+          <input
+            ref={amountInputRef}
+            id={getFieldId("amount")}
+            name="amount"
+            type="text"
+            inputMode="decimal"
+            required
+            value={amount}
+            onChange={(event) => onAmountChange(event.target.value)}
+            placeholder="0.00"
+            className={`${inputClass} pl-9 text-lg font-semibold`}
+          />
+        </div>
+      </div>
+
+      <div className="grid gap-5 sm:grid-cols-2">
+        <div>
+          <label
+            htmlFor={getFieldId("type")}
+            className="text-sm font-medium text-slate-700"
+          >
+            收支类型
+          </label>
+          <select
+            id={getFieldId("type")}
+            name="type"
+            value={type}
+            onChange={(event) =>
+              onTypeChange(event.target.value as TransactionType)
+            }
+            className={inputClass}
+          >
+            <option value="expense">支出</option>
+            <option value="income">收入</option>
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor={getFieldId("category")}
+            className="text-sm font-medium text-slate-700"
+          >
+            分类
+          </label>
+          <select
+            id={getFieldId("category")}
+            name="category"
+            value={category}
+            onChange={(event) => onCategoryChange(event.target.value)}
+            className={inputClass}
+          >
+            {categories.map((item) => (
+              <option key={item} value={item}>
+                {formatCategoryLabel(item, categoryIcons)}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor={getFieldId("payment-method")}
+            className="text-sm font-medium text-slate-700"
+          >
+            支付方式
+          </label>
+          <select
+            id={getFieldId("payment-method")}
+            name="payment_method"
+            value={paymentMethod}
+            onChange={(event) => onPaymentMethodChange(event.target.value)}
+            className={inputClass}
+          >
+            {paymentMethods.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor={getFieldId("date")}
+            className="text-sm font-medium text-slate-700"
+          >
+            日期
+          </label>
+          <input
+            id={getFieldId("date")}
+            name="date"
+            type="date"
+            required
+            value={date}
+            onChange={(event) => onDateChange(event.target.value)}
+            className={inputClass}
+          />
+        </div>
+      </div>
+
+      <div>
+        <div className="flex items-center justify-between">
+          <label
+            htmlFor={getFieldId("note")}
+            className="text-sm font-medium text-slate-700"
+          >
+            备注
+          </label>
+          <span className="text-xs text-slate-400">选填</span>
+        </div>
+        <input
+          id={getFieldId("note")}
+          name="note"
+          type="text"
+          maxLength={200}
+          value={note}
+          onChange={(event) => onNoteChange(event.target.value)}
+          placeholder="例如：和朋友吃午饭"
+          className={inputClass}
+        />
+      </div>
+
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700"
+        >
+          {error}
+        </p>
+      ) : null}
+
+      {notice ? (
+        <p
+          role="status"
+          className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+        >
+          {notice}
+        </p>
+      ) : null}
+
+      <div
+        className={
+          onCancel
+            ? "flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end"
+            : undefined
+        }
+      >
+        {onCancel ? (
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={isSubmitting}
+            className="h-11 rounded-xl border border-slate-200 bg-white px-5 text-sm font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus:ring-4 focus:ring-slate-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            取消
+          </button>
+        ) : null}
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className={
+            onCancel
+              ? "flex h-11 min-w-32 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60 sm:min-w-36"
+              : "flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
+          }
+        >
+          {isSubmitting ? (
+            <>
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
+              {submittingLabel}
+            </>
+          ) : (
+            submitLabel
+          )}
+        </button>
+      </div>
+    </form>
+  );
+}
+
 type CategoryEditorProps = {
   id: string;
   values: string[];
@@ -725,15 +1001,17 @@ function OptionsEditor({
 function TransactionRow({
   transaction,
   categoryIcons,
+  onEdit,
 }: {
   transaction: Transaction;
   categoryIcons: CategoryIcons;
+  onEdit: (transaction: Transaction) => void;
 }) {
   const isIncome = transaction.type === "income";
   const safeAmount = getSafeAbsoluteAmount(transaction.amount);
 
   return (
-    <li className="flex items-center gap-4 px-5 py-4 transition hover:bg-slate-50/70 sm:px-6">
+    <li className="flex items-center gap-3 px-5 py-4 transition hover:bg-slate-50/70 sm:gap-4 sm:px-6">
       <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-slate-100 text-xl">
         {getCategoryIcon(transaction.category, categoryIcons)}
       </div>
@@ -753,14 +1031,44 @@ function TransactionRow({
         </p>
       </div>
 
-      <p
-        className={`shrink-0 text-sm font-bold tabular-nums ${
-          isIncome ? "text-emerald-600" : "text-rose-600"
-        }`}
-      >
-        {isIncome ? "+" : "-"}
-        {moneyFormatter.format(safeAmount)}
-      </p>
+      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        <p
+          className={`text-sm font-bold tabular-nums ${
+            isIncome ? "text-emerald-600" : "text-rose-600"
+          }`}
+        >
+          {isIncome ? "+" : "-"}
+          {moneyFormatter.format(safeAmount)}
+        </p>
+        <button
+          type="button"
+          onClick={() => onEdit(transaction)}
+          aria-label={`编辑${transaction.category}记录`}
+          title="编辑这笔交易"
+          className="flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/10"
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className="h-3.5 w-3.5"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="M4 20h4l10.5-10.5a2.121 2.121 0 0 0-3-3L5 17v3Z"
+            />
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              d="m13.5 6.5 4 4"
+            />
+          </svg>
+          <span className="hidden sm:inline">编辑</span>
+        </button>
+      </div>
     </li>
   );
 }
@@ -1297,6 +1605,20 @@ export default function HomePage() {
   );
   const [note, setNote] = useState("");
   const [date, setDate] = useState(""); // 这里改成了 date
+  const [editingTransaction, setEditingTransaction] =
+    useState<Transaction | null>(null);
+  const [editAmount, setEditAmount] = useState("");
+  const [editType, setEditType] = useState<TransactionType>("expense");
+  const [editCategory, setEditCategory] = useState<string>(
+    DEFAULT_CATEGORIES[0],
+  );
+  const [editPaymentMethod, setEditPaymentMethod] = useState<string>(
+    DEFAULT_PAYMENT_METHODS[0],
+  );
+  const [editNote, setEditNote] = useState("");
+  const [editDate, setEditDate] = useState("");
+  const [editError, setEditError] = useState("");
+  const [isUpdatingTransaction, setIsUpdatingTransaction] = useState(false);
 
   const [settingsLoading, setSettingsLoading] = useState(true);
   const [settingsError, setSettingsError] = useState("");
@@ -1349,7 +1671,23 @@ export default function HomePage() {
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarLoadError, setCalendarLoadError] = useState("");
 
+  const editCategoryOptions = useMemo(
+    () =>
+      editCategory && !categories.includes(editCategory)
+        ? [editCategory, ...categories]
+        : categories,
+    [categories, editCategory],
+  );
+  const editPaymentMethodOptions = useMemo(
+    () =>
+      editPaymentMethod && !paymentMethods.includes(editPaymentMethod)
+        ? [editPaymentMethod, ...paymentMethods]
+        : paymentMethods,
+    [editPaymentMethod, paymentMethods],
+  );
+
   const amountInputRef = useRef<HTMLInputElement>(null);
+  const editAmountInputRef = useRef<HTMLInputElement>(null);
   const quickLabelInputRef = useRef<HTMLInputElement>(null);
   const newCategoryInputRef = useRef<HTMLInputElement>(null);
   const calendarRequestIdRef = useRef(0);
@@ -1365,6 +1703,15 @@ export default function HomePage() {
     setPaymentMethod(DEFAULT_PAYMENT_METHODS[0]);
     setNote("");
     setDate("");
+    setEditingTransaction(null);
+    setEditAmount("");
+    setEditType("expense");
+    setEditCategory(DEFAULT_CATEGORIES[0]);
+    setEditPaymentMethod(DEFAULT_PAYMENT_METHODS[0]);
+    setEditNote("");
+    setEditDate("");
+    setEditError("");
+    setIsUpdatingTransaction(false);
     setSettingsLoading(true);
     setSettingsError("");
     setIsSettingsOpen(false);
@@ -1853,6 +2200,33 @@ export default function HomePage() {
     };
   }, [isSettingsOpen]);
 
+  useEffect(() => {
+    if (!editingTransaction) {
+      return;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const focusFrame = window.requestAnimationFrame(() => {
+      editAmountInputRef.current?.focus();
+    });
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape" && !isUpdatingTransaction) {
+        setEditingTransaction(null);
+        setEditError("");
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      window.cancelAnimationFrame(focusFrame);
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [editingTransaction, isUpdatingTransaction]);
+
   function openSettings() {
     setSettingsDraftCategories([...categories]);
     setSettingsDraftCategoryIcons({ ...categoryIcons });
@@ -2079,17 +2453,10 @@ export default function HomePage() {
     setFormError("");
     setNotice("");
 
-    const amountValue = (amountInputRef.current?.value ?? amount).trim();
-    const normalizedAmount = amountValue.replace(/,/g, ".");
-    const numericAmount = Number(normalizedAmount);
+    const validation = validateTransactionForm({ amount, date });
 
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      setFormError("请输入大于 0 的金额。");
-      return;
-    }
-
-    if (!date) { // 这里改成了 date
-      setFormError("请选择记账日期。");
+    if (!validation.ok) {
+      setFormError(validation.error);
       return;
     }
 
@@ -2104,7 +2471,7 @@ export default function HomePage() {
         .from("transactions")
         .insert({
           user_id: userId,
-          amount: numericAmount,
+          amount: validation.amount,
           type,
           category,
           payment_method: paymentMethod,
@@ -2154,6 +2521,110 @@ export default function HomePage() {
     } finally {
       if (userId === null || currentUserIdRef.current === userId) {
         setIsSaving(false);
+      }
+    }
+  }
+
+  function openEditTransaction(transaction: Transaction) {
+    setEditingTransaction(transaction);
+    setEditAmount(String(getSafeAbsoluteAmount(transaction.amount)));
+    setEditType(transaction.type);
+    setEditCategory(transaction.category);
+    setEditPaymentMethod(transaction.payment_method);
+    setEditNote(transaction.note ?? "");
+    setEditDate(normalizeTransactionDate(transaction.date));
+    setEditError("");
+    setIsUpdatingTransaction(false);
+  }
+
+  function closeEditTransaction() {
+    if (isUpdatingTransaction) {
+      return;
+    }
+
+    setEditingTransaction(null);
+    setEditError("");
+  }
+
+  async function handleUpdateTransaction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (isUpdatingTransaction || !editingTransaction) {
+      return;
+    }
+
+    const validation = validateTransactionForm({
+      amount: editAmount,
+      date: editDate,
+    });
+
+    if (!validation.ok) {
+      setEditError(validation.error);
+      return;
+    }
+
+    const transactionId = editingTransaction.id;
+    setIsUpdatingTransaction(true);
+    setEditError("");
+    let userId: string | null = null;
+
+    try {
+      const client = getSupabaseClient();
+      userId = await getCurrentUserId();
+
+      const { data, error } = await client
+        .from("transactions")
+        .update({
+          amount: validation.amount,
+          type: editType,
+          category: editCategory,
+          payment_method: editPaymentMethod,
+          note: editNote.trim() || null,
+          date: editDate,
+        })
+        .eq("id", transactionId)
+        .eq("user_id", userId)
+        .select(TRANSACTION_COLUMNS)
+        .single();
+
+      if (currentUserIdRef.current !== userId) {
+        return;
+      }
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data) {
+        throw new Error("保存成功，但没有返回更新后的账目数据。");
+      }
+
+      const updatedTransaction = data as Transaction;
+
+      setTransactions((current) =>
+        current.map((item) =>
+          item.id === transactionId ? updatedTransaction : item,
+        ),
+      );
+      setCalendarTransactions((current) =>
+        current.map((item) =>
+          item.id === transactionId ? updatedTransaction : item,
+        ),
+      );
+      setEditingTransaction(null);
+      setNotice("这笔账已经更新。");
+      void loadTransactions();
+
+      if (viewMode === "calendar" && calendarMonth) {
+        void loadCalendarTransactions(calendarMonth);
+      }
+    } catch (error) {
+      if (userId === null || currentUserIdRef.current === userId) {
+        setEditError(getErrorMessage(error));
+      }
+    } finally {
+      if (userId === null || currentUserIdRef.current === userId) {
+        setIsUpdatingTransaction(false);
       }
     }
   }
@@ -2831,175 +3302,31 @@ export default function HomePage() {
             ) : null}
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-5 p-6 sm:p-8">
-            <div>
-              <label
-                htmlFor="amount"
-                className="text-sm font-medium text-slate-700"
-              >
-                金额
-              </label>
-              <div className="relative">
-                <span className="pointer-events-none absolute bottom-0 left-3.5 top-2 flex items-center text-lg font-semibold text-slate-400">
-                  ¥
-                </span>
-                <input
-                  ref={amountInputRef}
-                  id="amount"
-                  name="amount"
-                  type="text"
-                  inputMode="decimal"
-                  required
-                  value={amount}
-                  onChange={(event) => setAmount(event.target.value)}
-                  placeholder="0.00"
-                  className={`${inputClass} pl-9 text-lg font-semibold`}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div>
-                <label
-                  htmlFor="type"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  收支类型
-                </label>
-                <select
-                  id="type"
-                  name="type"
-                  value={type}
-                  onChange={(event) =>
-                    setType(event.target.value as TransactionType)
-                  }
-                  className={inputClass}
-                >
-                  <option value="expense">支出</option>
-                  <option value="income">收入</option>
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="category"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  分类
-                </label>
-                <select
-                  id="category"
-                  name="category"
-                  value={category}
-                  onChange={(event) => setCategory(event.target.value)}
-                  className={inputClass}
-                >
-                  {categories.map((item) => (
-                    <option key={item} value={item}>
-                      {formatCategoryLabel(item, categoryIcons)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="payment-method"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  支付方式
-                </label>
-                <select
-                  id="payment-method"
-                  name="payment_method"
-                  value={paymentMethod}
-                  onChange={(event) => setPaymentMethod(event.target.value)}
-                  className={inputClass}
-                >
-                  {paymentMethods.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="date"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  日期
-                </label>
-                <input
-                  id="date"
-                  name="date"
-                  type="date"
-                  required
-                  value={date} // 这里改成了 date
-                  onChange={(event) =>
-                    setDate(event.target.value) // 这里改成了 date
-                  }
-                  className={inputClass}
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between">
-                <label
-                  htmlFor="note"
-                  className="text-sm font-medium text-slate-700"
-                >
-                  备注
-                </label>
-                <span className="text-xs text-slate-400">选填</span>
-              </div>
-              <input
-                id="note"
-                name="note"
-                type="text"
-                maxLength={200}
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                placeholder="例如：和朋友吃午饭"
-                className={inputClass}
-              />
-            </div>
-
-            {formError ? (
-              <p
-                role="alert"
-                className="rounded-xl border border-rose-100 bg-rose-50 px-4 py-3 text-sm text-rose-700"
-              >
-                {formError}
-              </p>
-            ) : null}
-
-            {notice ? (
-              <p
-                role="status"
-                className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
-              >
-                {notice}
-              </p>
-            ) : null}
-
-            <button
-              type="submit"
-              disabled={isSaving}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-700 focus:outline-none focus:ring-4 focus:ring-emerald-500/20 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              {isSaving ? (
-                <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-                  正在保存…
-                </>
-              ) : (
-                "保存这笔账"
-              )}
-            </button>
-          </form>
+          <TransactionForm
+            amount={amount}
+            type={type}
+            category={category}
+            paymentMethod={paymentMethod}
+            note={note}
+            date={date}
+            categories={categories}
+            categoryIcons={categoryIcons}
+            paymentMethods={paymentMethods}
+            isSubmitting={isSaving}
+            error={formError}
+            notice={notice}
+            submitLabel="保存这笔账"
+            submittingLabel="正在保存…"
+            formClassName="space-y-5 p-6 sm:p-8"
+            amountInputRef={amountInputRef}
+            onAmountChange={setAmount}
+            onTypeChange={setType}
+            onCategoryChange={setCategory}
+            onPaymentMethodChange={setPaymentMethod}
+            onNoteChange={setNote}
+            onDateChange={setDate}
+            onSubmit={handleSubmit}
+          />
         </section>
 
         <section className="mt-8">
@@ -3117,6 +3444,7 @@ export default function HomePage() {
                       key={transaction.id}
                       transaction={transaction}
                       categoryIcons={categoryIcons}
+                      onEdit={openEditTransaction}
                     />
                   ))}
                 </ul>
@@ -3337,6 +3665,7 @@ export default function HomePage() {
                               key={transaction.id}
                               transaction={transaction}
                               categoryIcons={categoryIcons}
+                              onEdit={openEditTransaction}
                             />
                           ))}
                         </ul>
@@ -3697,6 +4026,76 @@ export default function HomePage() {
                 </button>
               </form>
             </div>
+          </div>
+        </div>
+      ) : null}
+
+      {editingTransaction ? (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/35 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              closeEditTransaction();
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-transaction-title"
+            aria-busy={isUpdatingTransaction}
+            className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-white/60 bg-white shadow-[0_30px_100px_-30px_rgba(15,23,42,0.55)]"
+          >
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-100 bg-white/95 px-5 py-5 backdrop-blur sm:px-6">
+              <div>
+                <h2
+                  id="edit-transaction-title"
+                  className="text-lg font-semibold text-slate-950"
+                >
+                  编辑交易
+                </h2>
+                <p className="mt-1 text-sm text-slate-500">
+                  修改后会更新原记录，不会新增一笔账。
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={closeEditTransaction}
+                disabled={isUpdatingTransaction}
+                aria-label="关闭编辑交易弹窗"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-slate-100 text-xl leading-none text-slate-500 transition hover:bg-slate-200 hover:text-slate-800 focus:outline-none focus:ring-4 focus:ring-slate-500/10 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                ×
+              </button>
+            </div>
+
+            <TransactionForm
+              idPrefix="edit-transaction"
+              amount={editAmount}
+              type={editType}
+              category={editCategory}
+              paymentMethod={editPaymentMethod}
+              note={editNote}
+              date={editDate}
+              categories={editCategoryOptions}
+              categoryIcons={categoryIcons}
+              paymentMethods={editPaymentMethodOptions}
+              isSubmitting={isUpdatingTransaction}
+              error={editError}
+              submitLabel="保存修改"
+              submittingLabel="正在保存…"
+              formClassName="space-y-5 p-5 sm:p-6"
+              amountInputRef={editAmountInputRef}
+              onAmountChange={setEditAmount}
+              onTypeChange={setEditType}
+              onCategoryChange={setEditCategory}
+              onPaymentMethodChange={setEditPaymentMethod}
+              onNoteChange={setEditNote}
+              onDateChange={setEditDate}
+              onSubmit={handleUpdateTransaction}
+              onCancel={closeEditTransaction}
+            />
           </div>
         </div>
       ) : null}
