@@ -9,27 +9,16 @@ import {
 } from "@supabase/supabase-js";
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
+import { DesktopMonthCalendar } from "@/components/desktop-month-calendar";
+import type {
+  CategoryIcons,
+  DaySummary,
+  Transaction,
+  TransactionType,
+} from "@/lib/ledger-types";
 
-type TransactionType = "income" | "expense";
-type CategoryIcons = Record<string, string>;
 type LedgerView = "list" | "calendar";
 type AuthMode = "login" | "signup";
-type DaySummary = {
-  income: number;
-  expense: number;
-};
-
-type Transaction = {
-  id: string;
-  user_id: string;
-  amount: number | string;
-  type: TransactionType;
-  category: string;
-  payment_method: string;
-  note: string | null;
-  date: string; // 这里改成了 date
-  created_at: string;
-};
 
 type QuickButton = {
   id: string;
@@ -2772,6 +2761,11 @@ export default function HomePage() {
     void loadCalendarTransactions(month);
   }
 
+  function handleCalendarMonthChange(nextMonth: Date) {
+    setCalendarMonth(nextMonth);
+    void loadCalendarTransactions(nextMonth);
+  }
+
   function handleAuthModeChange(nextMode: AuthMode) {
     if (nextMode === authMode || isAuthSubmitting) {
       return;
@@ -3455,7 +3449,7 @@ export default function HomePage() {
               role="tabpanel"
               id="ledger-calendar-panel"
               aria-labelledby="ledger-calendar-tab"
-              className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_60px_-40px_rgba(15,23,42,0.28)]"
+              className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_20px_60px_-40px_rgba(15,23,42,0.28)] md:relative md:left-1/2 md:w-[calc(100vw-3rem)] md:max-w-[1400px] md:-translate-x-1/2"
             >
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50/80 px-4 py-3 text-xs sm:px-6">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
@@ -3493,7 +3487,8 @@ export default function HomePage() {
                 </div>
               ) : null}
 
-              <div className="relative p-2 sm:p-4">
+              <div className="md:hidden">
+                <div className="relative p-2 sm:p-4">
                 {calendarMonth ? (
                   <Calendar
                     className="ledger-calendar"
@@ -3623,9 +3618,9 @@ export default function HomePage() {
                     </span>
                   </div>
                 ) : null}
-              </div>
+                </div>
 
-              <div className="border-t border-slate-100 bg-slate-50/60 p-4 sm:p-6">
+                <div className="border-t border-slate-100 bg-slate-50/60 p-4 sm:p-6">
                 {!selectedCalendarDate ? (
                   <div className="py-5 text-center">
                     <p className="text-sm font-medium text-slate-700">
@@ -3673,7 +3668,26 @@ export default function HomePage() {
                     )}
                   </div>
                 )}
+                </div>
               </div>
+
+              {calendarMonth ? (
+                <DesktopMonthCalendar
+                  month={calendarMonth}
+                  transactions={calendarTransactions}
+                  daySummaries={calendarDaySummaries}
+                  getCategoryIcon={(category) =>
+                    getCategoryIcon(category, categoryIcons)
+                  }
+                  isLoading={calendarLoading}
+                  onMonthChange={handleCalendarMonthChange}
+                  onEdit={openEditTransaction}
+                />
+              ) : (
+                <div className="hidden h-80 items-center justify-center text-sm text-slate-400 md:flex">
+                  正在准备月历…
+                </div>
+              )}
             </div>
           )}
         </section>
