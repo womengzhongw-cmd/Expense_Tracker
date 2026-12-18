@@ -9,9 +9,12 @@ import {
 } from "@supabase/supabase-js";
 import Calendar from "react-calendar";
 import "react-calendar/dist/Calendar.css";
+import { CategorySummarySection } from "@/components/category-summary";
 import { DesktopMonthCalendar } from "@/components/desktop-month-calendar";
 import type {
   CategoryIcons,
+  CategorySummary,
+  CategorySummaryMode,
   DaySummary,
   Transaction,
   TransactionType,
@@ -43,6 +46,9 @@ type UserSettings = {
 // 这里也把查询字段改成了 date
 const TRANSACTION_COLUMNS =
   "id,user_id,title,amount,type,category,payment_method,note,date,created_at";
+
+const CATEGORY_SUMMARY_COLUMNS = "category,amount,type";
+const CATEGORY_SUMMARY_PAGE_SIZE = 1000;
 
 const QUICK_BUTTON_COLUMNS =
   "id,user_id,label,title,category,type,payment_method,created_at";
@@ -221,6 +227,73 @@ function getSafeAbsoluteAmount(value: number | string) {
 
 function formatCompactAmount(amount: number | string) {
   return moneyFormatter.format(getSafeAbsoluteAmount(amount));
+}
+
+type CategorySummaryTransaction = Pick<
+  Transaction,
+  "category" | "amount" | "type"
+>;
+
+function aggregateCategorySummaries(
+  transactions: readonly CategorySummaryTransaction[],
+): CategorySummary[] {
+  const groupedAmounts = new Map<
+    string,
+    { incomeCents: number; expenseCents: number }
+  >();
+
+  for (const transaction of transactions) {
+    if (
+      transaction.type !== "income" &&
+      transaction.type !== "expense"
+    ) {
+      continue;
+    }
+
+    const numericAmount = parseAmount(transaction.amount);
+
+    if (numericAmount === null) {
+      continue;
+    }
+
+    const category =
+      (typeof transaction.category === "string"
+        ? transaction.category.trim()
+        : "") || "未分类";
+    const amountCents = Math.round(Math.abs(numericAmount) * 100);
+    const current = groupedAmounts.get(category) ?? {
+      incomeCents: 0,
+      expenseCents: 0,
+    };
+
+    if (transaction.type === "income") {
+      current.incomeCents += amountCents;
+    } else {
+      current.expenseCents += amountCents;
+    }
+
+    groupedAmounts.set(category, current);
+  }
+
+  return Array.from(groupedAmounts.entries())
+    .sort(([leftCategory, left], [rightCategory, right]) => {
+      const activityDifference =
+        right.incomeCents +
+        right.expenseCents -
+        left.incomeCents -
+        left.expenseCents;
+
+      if (activityDifference !== 0) {
+        return activityDifference;
+      }
+
+      return leftCategory.localeCompare(rightCategory, "zh-CN");
+    })
+    .map(([category, totals]) => ({
+      category,
+      income: totals.incomeCents / 100,
+      expense: totals.expenseCents / 100,
+    }));
 }
 
 function formatDate(value: string) {
@@ -1658,7 +1731,6 @@ export default function HomePage() {
   const [quickButtonsLoading, setQuickButtonsLoading] = useState(true);
   const [quickButtonsError, setQuickButtonsError] = useState("");
   const [isQuickSettingsOpen, setIsQuickSettingsOpen] = useState(false);
-  const [quickLabel, setQuickLabel] = useState("");
   const [quickTitle, setQuickTitle] = useState("");
   const [quickType, setQuickType] = useState<TransactionType>("expense");
   const [quickCategory, setQuickCategory] = useState<string>(
@@ -1674,6 +1746,12 @@ export default function HomePage() {
   const [deletingQuickButtonId, setDeletingQuickButtonId] = useState<
     string | null
   >(null);
+  const [renamingQuickButtonId, setRenamingQuickButtonId] = useState<
+    string | null
+  >(null);
+  const [quickButtonLabelDraft, setQuickButtonLabelDraft] = useState("");
+  const [isRenamingQuickButton, setIsRenamingQuickButton] = useState(false);
+  const [quickRenameError, setQuickRenameError] = useState("");
   const [quickFormError, setQuickFormError] = useState("");
 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -1692,6 +1770,15 @@ export default function HomePage() {
   >([]);
   const [calendarLoading, setCalendarLoading] = useState(false);
   const [calendarLoadError, setCalendarLoadError] = useState("");
+  const [summaryMode, setSummaryMode] =
+    useState<CategorySummaryMode>("cumulative");
+  const [summaryMonth, setSummaryMonth] = useState<Date | null>(null);
+  const [categorySummaries, setCategorySummaries] = useState<
+    CategorySummary[]
+  >([]);
+  const [summaryLoading, setSummaryLoading] = useState(true);
+  const [summaryError, setSummaryError] = useState("");
+  const [summaryRefreshKey, setSummaryRefreshKey] = useState(0);
 
   const editCategoryOptions = useMemo(
     () =>
@@ -1728,13 +1815,15 @@ export default function HomePage() {
 
   const amountInputRef = useRef<HTMLInputElement>(null);
   const editAmountInputRef = useRef<HTMLInputElement>(null);
-  const quickLabelInputRef = useRef<HTMLInputElement>(null);
+  const quickTitleInputRef = useRef<HTMLInputElement>(null);
   const quickFormRef = useRef<HTMLFormElement>(null);
   const newCategoryInputRef = useRef<HTMLInputElement>(null);
   const calendarRequestIdRef = useRef(0);
+  const summaryRequestIdRef = useRef(0);
   const currentUserIdRef = useRef<string | null>(null);
 
   const resetLedgerState = useCallback(() => {
+    summaryRequestIdRef.current += 1;
     setTitle("");
     setAmount("");
     setType("expense");
@@ -1770,7 +1859,6 @@ export default function HomePage() {
     setQuickButtonsLoading(true);
     setQuickButtonsError("");
     setIsQuickSettingsOpen(false);
-    setQuickLabel("");
     setQuickTitle("");
     setQuickType("expense");
     setQuickCategory(DEFAULT_CATEGORIES[0]);
@@ -1778,6 +1866,10 @@ export default function HomePage() {
     setEditingQuickButtonId(null);
     setIsSavingQuickButton(false);
     setDeletingQuickButtonId(null);
+    setRenamingQuickButtonId(null);
+    setQuickButtonLabelDraft("");
+    setIsRenamingQuickButton(false);
+    setQuickRenameError("");
     setQuickFormError("");
     setTransactions([]);
     setIsLoading(true);
@@ -1791,6 +1883,12 @@ export default function HomePage() {
     setCalendarTransactions([]);
     setCalendarLoading(false);
     setCalendarLoadError("");
+    setSummaryMode("cumulative");
+    setSummaryMonth(null);
+    setCategorySummaries([]);
+    setSummaryLoading(true);
+    setSummaryError("");
+    setSummaryRefreshKey(0);
   }, []);
 
   useEffect(() => {
@@ -1986,6 +2084,103 @@ export default function HomePage() {
     }
   }, []);
 
+  const loadCategorySummary = useCallback(
+    async (mode: CategorySummaryMode, month: Date) => {
+      let userId: string | null = null;
+      const requestId = summaryRequestIdRef.current + 1;
+      summaryRequestIdRef.current = requestId;
+
+      setSummaryLoading(true);
+      setSummaryError("");
+      setCategorySummaries([]);
+
+      try {
+        const client = getSupabaseClient();
+        userId = await getCurrentUserId();
+        const monthRange = mode === "monthly" ? getMonthRange(month) : null;
+        const loadedTransactions: CategorySummaryTransaction[] = [];
+        let offset = 0;
+        let totalCount: number | null = null;
+
+        while (true) {
+          let query = client
+            .from("transactions")
+            .select(
+              CATEGORY_SUMMARY_COLUMNS,
+              offset === 0 ? { count: "exact" } : undefined,
+            )
+            .eq("user_id", userId);
+
+          if (monthRange) {
+            query = query
+              .gte("date", monthRange.start)
+              .lt("date", monthRange.end);
+          }
+
+          const { data, error, count } = await query
+            .order("id", { ascending: true })
+            .range(offset, offset + CATEGORY_SUMMARY_PAGE_SIZE - 1);
+
+          if (
+            currentUserIdRef.current !== userId ||
+            summaryRequestIdRef.current !== requestId
+          ) {
+            return;
+          }
+
+          if (error) {
+            throw error;
+          }
+
+          const pageTransactions = (data ?? []) as CategorySummaryTransaction[];
+          loadedTransactions.push(...pageTransactions);
+
+          if (offset === 0 && typeof count === "number") {
+            totalCount = count;
+          }
+
+          if (pageTransactions.length === 0) {
+            break;
+          }
+
+          offset += pageTransactions.length;
+
+          if (
+            totalCount !== null
+              ? offset >= totalCount
+              : pageTransactions.length < CATEGORY_SUMMARY_PAGE_SIZE
+          ) {
+            break;
+          }
+        }
+
+        if (
+          currentUserIdRef.current === userId &&
+          summaryRequestIdRef.current === requestId
+        ) {
+          setCategorySummaries(
+            aggregateCategorySummaries(loadedTransactions),
+          );
+        }
+      } catch (error) {
+        if (
+          (userId === null || currentUserIdRef.current === userId) &&
+          summaryRequestIdRef.current === requestId
+        ) {
+          setSummaryError(getErrorMessage(error));
+        }
+      } finally {
+        if (
+          (userId === null || currentUserIdRef.current === userId) &&
+          summaryRequestIdRef.current === requestId
+        ) {
+          setSummaryLoading(false);
+        }
+      }
+    },
+    [],
+  );
+
   const loadQuickButtons = useCallback(async () => {
     let userId: string | null = null;
     setQuickButtonsLoading(true);
@@ -2178,6 +2373,7 @@ export default function HomePage() {
     const initialFrame = window.requestAnimationFrame(() => {
       setDate((current) => current || getTodayString());
       setCalendarMonth((current) => current ?? getCurrentMonthStart());
+      setSummaryMonth((current) => current ?? getCurrentMonthStart());
       void loadUserSettings();
       void loadTransactions();
       void loadQuickButtons();
@@ -2194,6 +2390,27 @@ export default function HomePage() {
   ]);
 
   useEffect(() => {
+    if (!authUser || !summaryMonth) {
+      return;
+    }
+
+    const summaryFrame = window.requestAnimationFrame(() => {
+      void loadCategorySummary(summaryMode, summaryMonth);
+    });
+
+    return () => {
+      window.cancelAnimationFrame(summaryFrame);
+      summaryRequestIdRef.current += 1;
+    };
+  }, [
+    authUser,
+    loadCategorySummary,
+    summaryMode,
+    summaryMonth,
+    summaryRefreshKey,
+  ]);
+
+  useEffect(() => {
     if (!isQuickSettingsOpen) {
       return;
     }
@@ -2201,16 +2418,18 @@ export default function HomePage() {
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const focusFrame = window.requestAnimationFrame(() => {
-      quickLabelInputRef.current?.focus();
+      quickTitleInputRef.current?.focus();
     });
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
         setIsQuickSettingsOpen(false);
         setQuickFormError("");
+        setRenamingQuickButtonId(null);
+        setQuickButtonLabelDraft("");
+        setQuickRenameError("");
         if (editingQuickButtonId !== null) {
           setEditingQuickButtonId(null);
-          setQuickLabel("");
           setQuickTitle("");
           setQuickType("expense");
           setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
@@ -2558,6 +2777,7 @@ export default function HomePage() {
           )
           .slice(0, 10),
       );
+      retryCategorySummary();
 
       if (viewMode === "calendar" && calendarMonth) {
         const { start, end } = getMonthRange(calendarMonth);
@@ -2666,6 +2886,7 @@ export default function HomePage() {
           item.id === transactionId ? updatedTransaction : item,
         ),
       );
+      retryCategorySummary();
       setCalendarTransactions((current) =>
         current.map((item) =>
           item.id === transactionId ? updatedTransaction : item,
@@ -2715,7 +2936,6 @@ export default function HomePage() {
 
   function resetQuickFormToAddMode() {
     setEditingQuickButtonId(null);
-    setQuickLabel("");
     setQuickTitle("");
     setQuickType("expense");
     setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
@@ -2723,8 +2943,15 @@ export default function HomePage() {
     setQuickFormError("");
   }
 
+  function resetQuickRenameState() {
+    setRenamingQuickButtonId(null);
+    setQuickButtonLabelDraft("");
+    setQuickRenameError("");
+  }
+
   function closeQuickSettings() {
     setIsQuickSettingsOpen(false);
+    resetQuickRenameState();
     if (editingQuickButtonId !== null) {
       resetQuickFormToAddMode();
     } else {
@@ -2735,18 +2962,107 @@ export default function HomePage() {
   function openQuickSettings() {
     setQuickFormError("");
     setEditingQuickButtonId(null);
+    resetQuickRenameState();
     setIsSettingsOpen(false);
     setIsQuickSettingsOpen(true);
   }
 
-  function startEditingQuickButton(button: QuickButton) {
-    if (isSavingQuickButton || deletingQuickButtonId !== null) {
+  function startRenamingQuickButton(button: QuickButton) {
+    if (
+      isSavingQuickButton ||
+      isRenamingQuickButton ||
+      deletingQuickButtonId !== null
+    ) {
       return;
     }
 
+    setRenamingQuickButtonId(button.id);
+    setQuickButtonLabelDraft(button.label);
+    setQuickRenameError("");
+  }
+
+  function handleCancelQuickButtonRename() {
+    if (isRenamingQuickButton) {
+      return;
+    }
+
+    resetQuickRenameState();
+  }
+
+  async function handleRenameQuickButton(
+    event: FormEvent<HTMLFormElement>,
+    buttonId: string,
+  ) {
+    event.preventDefault();
+
+    if (isRenamingQuickButton) {
+      return;
+    }
+
+    const label = quickButtonLabelDraft.trim();
+
+    if (!label) {
+      setQuickRenameError("请输入快捷按钮名字。");
+      return;
+    }
+
+    setIsRenamingQuickButton(true);
+    setQuickRenameError("");
+    let userId: string | null = null;
+
+    try {
+      const client = getSupabaseClient();
+      userId = await getCurrentUserId();
+      const { data, error } = await client
+        .from("quick_buttons")
+        .update({ label })
+        .eq("id", buttonId)
+        .eq("user_id", userId)
+        .select(QUICK_BUTTON_COLUMNS)
+        .single();
+
+      if (currentUserIdRef.current !== userId) {
+        return;
+      }
+
+      if (error) {
+        throw error;
+      }
+
+      if (!data) {
+        throw new Error("保存成功，但没有返回快捷按钮数据。");
+      }
+
+      setQuickButtons((current) =>
+        current.map((button) =>
+          button.id === buttonId ? (data as QuickButton) : button,
+        ),
+      );
+      setRenamingQuickButtonId(null);
+      setQuickButtonLabelDraft("");
+    } catch (error) {
+      if (userId === null || currentUserIdRef.current === userId) {
+        setQuickRenameError(getErrorMessage(error));
+      }
+    } finally {
+      if (userId === null || currentUserIdRef.current === userId) {
+        setIsRenamingQuickButton(false);
+      }
+    }
+  }
+
+  function startEditingQuickButton(button: QuickButton) {
+    if (
+      isSavingQuickButton ||
+      isRenamingQuickButton ||
+      deletingQuickButtonId !== null
+    ) {
+      return;
+    }
+
+    resetQuickRenameState();
     setEditingQuickButtonId(button.id);
-    setQuickLabel(button.label);
-    setQuickTitle(button.title ?? "");
+    setQuickTitle(button.title?.trim() || button.label);
     setQuickType(button.type);
     setQuickCategory(button.category);
     setQuickPaymentMethod(button.payment_method);
@@ -2757,7 +3073,7 @@ export default function HomePage() {
         behavior: "smooth",
         block: "nearest",
       });
-      quickLabelInputRef.current?.focus({ preventScroll: true });
+      quickTitleInputRef.current?.focus({ preventScroll: true });
     });
   }
 
@@ -2767,7 +3083,7 @@ export default function HomePage() {
     }
 
     resetQuickFormToAddMode();
-    quickLabelInputRef.current?.focus();
+    quickTitleInputRef.current?.focus();
   }
 
   async function handleSubmitQuickButton(event: FormEvent<HTMLFormElement>) {
@@ -2777,18 +3093,16 @@ export default function HomePage() {
       return;
     }
 
-    const label = quickLabel.trim();
+    const title = quickTitle.trim();
 
-    if (!label) {
-      setQuickFormError("请输入快捷按钮名称。");
+    if (!title) {
+      setQuickFormError("请输入标题。");
       return;
     }
 
-    const title = quickTitle.trim();
     const editingId = editingQuickButtonId;
     const payload = {
-      label,
-      title: title || null,
+      title,
       category: quickCategory,
       type: quickType,
       payment_method: quickPaymentMethod,
@@ -2821,6 +3135,7 @@ export default function HomePage() {
           .from("quick_buttons")
           .insert({
             user_id: userId,
+            label: title,
             ...payload,
             created_at: new Date().toISOString(),
           })
@@ -2856,7 +3171,6 @@ export default function HomePage() {
         resetQuickFormToAddMode();
       } else {
         setQuickButtons((current) => [...current, savedButton]);
-        setQuickLabel("");
         setQuickTitle("");
       }
     } catch (error) {
@@ -2877,6 +3191,7 @@ export default function HomePage() {
 
     setDeletingQuickButtonId(buttonId);
     setQuickFormError("");
+    setQuickRenameError("");
     let userId: string | null = null;
 
     try {
@@ -2901,6 +3216,9 @@ export default function HomePage() {
       );
       if (editingQuickButtonId === buttonId) {
         resetQuickFormToAddMode();
+      }
+      if (renamingQuickButtonId === buttonId) {
+        resetQuickRenameState();
       }
     } catch (error) {
       if (userId === null || currentUserIdRef.current === userId) {
@@ -2931,6 +3249,32 @@ export default function HomePage() {
   function handleCalendarMonthChange(nextMonth: Date) {
     setCalendarMonth(nextMonth);
     void loadCalendarTransactions(nextMonth);
+  }
+
+  function clearCategorySummaryForReload() {
+    summaryRequestIdRef.current += 1;
+    setCategorySummaries([]);
+    setSummaryLoading(true);
+    setSummaryError("");
+  }
+
+  function handleSummaryModeChange(nextMode: CategorySummaryMode) {
+    if (nextMode === summaryMode) {
+      return;
+    }
+
+    clearCategorySummaryForReload();
+    setSummaryMode(nextMode);
+  }
+
+  function handleSummaryMonthChange(nextMonth: Date) {
+    clearCategorySummaryForReload();
+    setSummaryMonth(nextMonth);
+  }
+
+  function retryCategorySummary() {
+    clearCategorySummaryForReload();
+    setSummaryRefreshKey((current) => current + 1);
   }
 
   function handleAuthModeChange(nextMode: AuthMode) {
@@ -3860,6 +4204,20 @@ export default function HomePage() {
             </div>
           )}
         </section>
+
+        <CategorySummarySection
+          mode={summaryMode}
+          month={summaryMonth}
+          summaries={categorySummaries}
+          isLoading={summaryLoading}
+          error={summaryError}
+          getCategoryIcon={(category) =>
+            getCategoryIcon(category, categoryIcons)
+          }
+          onModeChange={handleSummaryModeChange}
+          onMonthChange={handleSummaryMonthChange}
+          onRetry={retryCategorySummary}
+        />
       </div>
 
       {isSettingsOpen ? (
@@ -4043,59 +4401,135 @@ export default function HomePage() {
                     </p>
                   </div>
                 ) : (
-                  <ul className="mt-3 space-y-2">
-                    {quickButtons.map((button) => (
-                      <li
-                        key={button.id}
-                        className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3"
+                  <>
+                    <ul className="mt-3 space-y-2">
+                      {quickButtons.map((button) => (
+                        <li
+                          key={button.id}
+                          className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3"
+                        >
+                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-lg">
+                            {getCategoryIcon(button.category, categoryIcons)}
+                          </div>
+
+                          <div className="min-w-0 flex-1">
+                            {renamingQuickButtonId === button.id ? (
+                              <form
+                                onSubmit={(event) =>
+                                  void handleRenameQuickButton(
+                                    event,
+                                    button.id,
+                                  )
+                                }
+                                className="flex items-center gap-1.5"
+                              >
+                                <input
+                                  autoFocus
+                                  type="text"
+                                  maxLength={30}
+                                  value={quickButtonLabelDraft}
+                                  onChange={(event) =>
+                                    setQuickButtonLabelDraft(event.target.value)
+                                  }
+                                  onKeyDown={(event) => {
+                                    if (event.key === "Escape") {
+                                      event.preventDefault();
+                                      event.stopPropagation();
+                                      handleCancelQuickButtonRename();
+                                    }
+                                  }}
+                                  aria-label="快捷按钮名字"
+                                  aria-invalid={Boolean(quickRenameError)}
+                                  className="min-w-0 flex-1 rounded-lg border border-emerald-300 bg-white px-2 py-1 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                                />
+                                <button
+                                  type="submit"
+                                  disabled={isRenamingQuickButton}
+                                  className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  {isRenamingQuickButton
+                                    ? "保存中…"
+                                    : "保存"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={handleCancelQuickButtonRename}
+                                  disabled={isRenamingQuickButton}
+                                  className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                  取消
+                                </button>
+                              </form>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  startRenamingQuickButton(button)
+                                }
+                                disabled={
+                                  isSavingQuickButton ||
+                                  isRenamingQuickButton ||
+                                  deletingQuickButtonId !== null
+                                }
+                                title="点击修改按钮名字"
+                                className="block max-w-full truncate text-left text-sm font-semibold text-slate-900 transition hover:text-emerald-700 hover:underline disabled:cursor-not-allowed disabled:opacity-60"
+                              >
+                                {button.label}
+                              </button>
+                            )}
+                            <p className="mt-1 truncate text-xs text-slate-500">
+                              {button.type === "income" ? "收入" : "支出"} ·{" "}
+                              {formatCategoryLabel(
+                                button.category,
+                                categoryIcons,
+                              )}{" "}
+                              · {button.payment_method}
+                            </p>
+                          </div>
+
+                          <div className="flex shrink-0 items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => startEditingQuickButton(button)}
+                              disabled={
+                                isSavingQuickButton ||
+                                isRenamingQuickButton ||
+                                renamingQuickButtonId !== null ||
+                                deletingQuickButtonId !== null
+                              }
+                              aria-label={`编辑快捷按钮：${button.label}`}
+                              className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              编辑
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDeleteQuickButton(button.id)
+                              }
+                              disabled={
+                                deletingQuickButtonId !== null ||
+                                isRenamingQuickButton
+                              }
+                              className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {deletingQuickButtonId === button.id
+                                ? "删除中…"
+                                : "删除"}
+                            </button>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                    {quickRenameError ? (
+                      <p
+                        role="alert"
+                        className="mt-3 rounded-xl border border-rose-100 bg-rose-50 px-3 py-2.5 text-xs text-rose-700"
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-lg">
-                          {getCategoryIcon(button.category, categoryIcons)}
-                        </div>
-
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-slate-900">
-                            {button.label}
-                          </p>
-                          <p className="mt-1 truncate text-xs text-slate-500">
-                            {button.type === "income" ? "收入" : "支出"} ·{" "}
-                            {formatCategoryLabel(
-                              button.category,
-                              categoryIcons,
-                            )}{" "}
-                            · {button.payment_method}
-                          </p>
-                        </div>
-
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => startEditingQuickButton(button)}
-                            disabled={
-                              isSavingQuickButton ||
-                              deletingQuickButtonId !== null
-                            }
-                            aria-label={`编辑快捷按钮：${button.label}`}
-                            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-50 hover:text-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            编辑
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              void handleDeleteQuickButton(button.id)
-                            }
-                            disabled={deletingQuickButtonId !== null}
-                            className="shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 transition hover:bg-rose-50 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            {deletingQuickButtonId === button.id
-                              ? "删除中…"
-                              : "删除"}
-                          </button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
+                        {quickRenameError}
+                      </p>
+                    ) : null}
+                  </>
                 )}
               </section>
 
@@ -4118,27 +4552,6 @@ export default function HomePage() {
                 </div>
 
                 <div className="mt-4">
-                  <label
-                    htmlFor="quick-label"
-                    className="text-sm font-medium text-slate-700"
-                  >
-                    名字
-                  </label>
-                  <input
-                    ref={quickLabelInputRef}
-                    id="quick-label"
-                    name="quick_label"
-                    type="text"
-                    maxLength={30}
-                    required
-                    value={quickLabel}
-                    onChange={(event) => setQuickLabel(event.target.value)}
-                    placeholder="例如：吃外卖"
-                    className={inputClass}
-                  />
-                </div>
-
-                <div className="mt-4">
                   <div className="flex items-center justify-between">
                     <label
                       htmlFor="quick-title"
@@ -4146,12 +4559,19 @@ export default function HomePage() {
                     >
                       标题
                     </label>
-                    <span className="text-xs text-slate-400">选填</span>
+                    <span className="text-xs text-slate-400">
+                      {editingQuickButtonId
+                        ? "按钮名字可在上方点击修改"
+                        : "同时作为按钮名字"}
+                    </span>
                   </div>
                   <input
+                    ref={quickTitleInputRef}
                     id="quick-title"
                     name="quick_title"
                     type="text"
+                    maxLength={30}
+                    required
                     value={quickTitle}
                     onChange={(event) => setQuickTitle(event.target.value)}
                     placeholder="例如：周末聚餐"
