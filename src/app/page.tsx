@@ -24,6 +24,7 @@ type QuickButton = {
   id: string;
   user_id: string;
   label: string;
+  title: string | null;
   category: string;
   type: TransactionType;
   payment_method: string;
@@ -44,7 +45,7 @@ const TRANSACTION_COLUMNS =
   "id,user_id,title,amount,type,category,payment_method,note,date,created_at";
 
 const QUICK_BUTTON_COLUMNS =
-  "id,user_id,label,category,type,payment_method,created_at";
+  "id,user_id,label,title,category,type,payment_method,created_at";
 
 const USER_SETTINGS_COLUMNS =
   "user_id,categories,category_icons,payment_methods,created_at,updated_at";
@@ -1658,6 +1659,7 @@ export default function HomePage() {
   const [quickButtonsError, setQuickButtonsError] = useState("");
   const [isQuickSettingsOpen, setIsQuickSettingsOpen] = useState(false);
   const [quickLabel, setQuickLabel] = useState("");
+  const [quickTitle, setQuickTitle] = useState("");
   const [quickType, setQuickType] = useState<TransactionType>("expense");
   const [quickCategory, setQuickCategory] = useState<string>(
     DEFAULT_CATEGORIES[0],
@@ -1769,6 +1771,7 @@ export default function HomePage() {
     setQuickButtonsError("");
     setIsQuickSettingsOpen(false);
     setQuickLabel("");
+    setQuickTitle("");
     setQuickType("expense");
     setQuickCategory(DEFAULT_CATEGORIES[0]);
     setQuickPaymentMethod(DEFAULT_PAYMENT_METHODS[0]);
@@ -2208,6 +2211,7 @@ export default function HomePage() {
         if (editingQuickButtonId !== null) {
           setEditingQuickButtonId(null);
           setQuickLabel("");
+          setQuickTitle("");
           setQuickType("expense");
           setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
           setQuickPaymentMethod(
@@ -2697,6 +2701,7 @@ export default function HomePage() {
       return;
     }
 
+    setTitle(button.title ?? "");
     setType(button.type);
     setCategory(button.category);
     setPaymentMethod(button.payment_method);
@@ -2711,6 +2716,7 @@ export default function HomePage() {
   function resetQuickFormToAddMode() {
     setEditingQuickButtonId(null);
     setQuickLabel("");
+    setQuickTitle("");
     setQuickType("expense");
     setQuickCategory(categories[0] ?? DEFAULT_CATEGORIES[0]);
     setQuickPaymentMethod(paymentMethods[0] ?? DEFAULT_PAYMENT_METHODS[0]);
@@ -2740,6 +2746,7 @@ export default function HomePage() {
 
     setEditingQuickButtonId(button.id);
     setQuickLabel(button.label);
+    setQuickTitle(button.title ?? "");
     setQuickType(button.type);
     setQuickCategory(button.category);
     setQuickPaymentMethod(button.payment_method);
@@ -2777,9 +2784,11 @@ export default function HomePage() {
       return;
     }
 
+    const title = quickTitle.trim();
     const editingId = editingQuickButtonId;
     const payload = {
       label,
+      title: title || null,
       category: quickCategory,
       type: quickType,
       payment_method: quickPaymentMethod,
@@ -2848,6 +2857,7 @@ export default function HomePage() {
       } else {
         setQuickButtons((current) => [...current, savedButton]);
         setQuickLabel("");
+        setQuickTitle("");
       }
     } catch (error) {
       if (userId === null || currentUserIdRef.current === userId) {
@@ -4124,6 +4134,27 @@ export default function HomePage() {
                     value={quickLabel}
                     onChange={(event) => setQuickLabel(event.target.value)}
                     placeholder="例如：吃外卖"
+                    className={inputClass}
+                  />
+                </div>
+
+                <div className="mt-4">
+                  <div className="flex items-center justify-between">
+                    <label
+                      htmlFor="quick-title"
+                      className="text-sm font-medium text-slate-700"
+                    >
+                      标题
+                    </label>
+                    <span className="text-xs text-slate-400">选填</span>
+                  </div>
+                  <input
+                    id="quick-title"
+                    name="quick_title"
+                    type="text"
+                    value={quickTitle}
+                    onChange={(event) => setQuickTitle(event.target.value)}
+                    placeholder="例如：周末聚餐"
                     className={inputClass}
                   />
                 </div>
