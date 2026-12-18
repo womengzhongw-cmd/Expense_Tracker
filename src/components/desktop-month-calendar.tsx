@@ -275,7 +275,7 @@ export function DesktopMonthCalendar({
                   aria-label={`${monthIndex + 1}月${cell.day}日，${dayTransactions.length}笔交易`}
                   className="flex min-h-[168px] min-w-0 flex-col border-b border-r border-slate-200 bg-white lg:min-h-[190px] xl:min-h-[210px]"
                 >
-                  <div className="flex h-8 shrink-0 items-center justify-center px-1">
+                  <div className="relative flex h-8 shrink-0 items-center justify-center px-1.5">
                     <span
                       className={`inline-flex h-6 items-center justify-center rounded-full px-2 text-xs font-bold leading-none ${
                         isToday
@@ -285,6 +285,20 @@ export function DesktopMonthCalendar({
                     >
                       {dateLabel}
                     </span>
+                    {hasTransactions ? (
+                      <span
+                        title={`当日净盈亏：${netLabel}`}
+                        className={`absolute right-1.5 top-1/2 max-w-[36%] -translate-y-1/2 truncate text-[9px] font-semibold leading-none tabular-nums lg:text-[10px] xl:text-[11px] ${
+                          netAmount > 0
+                            ? "text-emerald-600"
+                            : netAmount < 0
+                              ? "text-rose-600"
+                              : "text-slate-500"
+                        }`}
+                      >
+                        {netLabel}
+                      </span>
+                    ) : null}
                   </div>
 
                   <div className="flex min-w-0 flex-1 flex-col gap-1.5 px-1.5 pb-2 lg:px-2">
@@ -298,26 +312,6 @@ export function DesktopMonthCalendar({
                         />
                       ))}
                     </div>
-
-                    {hasTransactions ? (
-                      <div
-                        title={`当日盈亏：${netLabel}`}
-                        className="mt-auto flex min-w-0 items-center justify-between gap-1 border-t border-slate-100 pt-1.5 text-[10px] font-semibold leading-none lg:text-[11px]"
-                      >
-                        <span className="shrink-0 text-slate-400">盈亏</span>
-                        <span
-                          className={`min-w-0 truncate tabular-nums ${
-                            netAmount > 0
-                              ? "text-emerald-600"
-                              : netAmount < 0
-                                ? "text-rose-600"
-                                : "text-slate-500"
-                          }`}
-                        >
-                          {netLabel}
-                        </span>
-                      </div>
-                    ) : null}
                   </div>
                 </div>
               );
